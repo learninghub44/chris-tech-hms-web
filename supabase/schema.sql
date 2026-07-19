@@ -85,6 +85,8 @@ create table prescriptions (
   drug_id uuid references drugs(id),
   quantity integer not null,
   dosage_instructions text,
+  dispensed boolean not null default false,
+  dispensed_at timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -97,6 +99,19 @@ create table bills (
   created_at timestamptz not null default now()
 );
 
+create table lab_tests (
+  id uuid primary key default uuid_generate_v4(),
+  patient_id uuid not null references patients(id),
+  ordered_by uuid references profiles(id), -- doctor
+  lab_assistant_id uuid references profiles(id), -- who recorded the result
+  test_name text not null,
+  status text not null default 'pending' check (status in ('pending','completed','cancelled')),
+  result text,
+  notes text,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+
 -- Row Level Security
 alter table profiles enable row level security;
 alter table patients enable row level security;
@@ -107,6 +122,7 @@ alter table drugs enable row level security;
 alter table pharmacy_stock enable row level security;
 alter table prescriptions enable row level security;
 alter table bills enable row level security;
+alter table lab_tests enable row level security;
 
 -- Any authenticated staff member can read their own profile
 create policy "read own profile" on profiles for select using (auth.uid() = id);
@@ -115,6 +131,37 @@ create policy "read own profile" on profiles for select using (auth.uid() = id);
 create policy "staff read patients" on patients for select using (auth.role() = 'authenticated');
 create policy "staff write patients" on patients for insert with check (auth.role() = 'authenticated');
 create policy "staff update patients" on patients for update using (auth.role() = 'authenticated');
+
+-- All authenticated staff can read/write across the clinical + operational tables
+-- (tighten to per-role checks against profiles.role later as needed)
+create policy "staff read doctors" on doctors for select using (auth.role() = 'authenticated');
+create policy "staff write doctors" on doctors for insert with check (auth.role() = 'authenticated');
+
+create policy "staff read appointments" on appointments for select using (auth.role() = 'authenticated');
+create policy "staff write appointments" on appointments for insert with check (auth.role() = 'authenticated');
+create policy "staff update appointments" on appointments for update using (auth.role() = 'authenticated');
+
+create policy "staff read medical_history" on medical_history for select using (auth.role() = 'authenticated');
+create policy "staff write medical_history" on medical_history for insert with check (auth.role() = 'authenticated');
+
+create policy "staff read drugs" on drugs for select using (auth.role() = 'authenticated');
+create policy "staff write drugs" on drugs for insert with check (auth.role() = 'authenticated');
+
+create policy "staff read pharmacy_stock" on pharmacy_stock for select using (auth.role() = 'authenticated');
+create policy "staff write pharmacy_stock" on pharmacy_stock for insert with check (auth.role() = 'authenticated');
+create policy "staff update pharmacy_stock" on pharmacy_stock for update using (auth.role() = 'authenticated');
+
+create policy "staff read prescriptions" on prescriptions for select using (auth.role() = 'authenticated');
+create policy "staff write prescriptions" on prescriptions for insert with check (auth.role() = 'authenticated');
+create policy "staff update prescriptions" on prescriptions for update using (auth.role() = 'authenticated');
+
+create policy "staff read bills" on bills for select using (auth.role() = 'authenticated');
+create policy "staff write bills" on bills for insert with check (auth.role() = 'authenticated');
+create policy "staff update bills" on bills for update using (auth.role() = 'authenticated');
+
+create policy "staff read lab_tests" on lab_tests for select using (auth.role() = 'authenticated');
+create policy "staff write lab_tests" on lab_tests for insert with check (auth.role() = 'authenticated');
+create policy "staff update lab_tests" on lab_tests for update using (auth.role() = 'authenticated');
 
 -- Trigger: create a profiles row automatically when a new auth user signs up
 create function public.handle_new_user()
